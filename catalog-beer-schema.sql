@@ -152,6 +152,11 @@ CREATE TABLE `beer` (
   KEY `fk_beer_style` (`style_id`),
   KEY `idx_beer_createdAt` (`createdAt`),
   KEY `idx_beer_lastModified` (`lastModified`),
+  -- Orders GET /beer's A-Z pages: Beer::getBeers() pages the ids through this
+  -- index (ORDER BY name, id; the PK rides along) and then fetches the rows.
+  -- The FULLTEXT indexes below cannot order rows; without this every list
+  -- page filesorted the table. See migrations/2026-12-08-name-sort-index.sql
+  KEY `idx_beer_name` (`name`),
   FULLTEXT KEY `ft_beer_search` (`name`,`style`,`description`),
   -- Name-only index: /beer/search ranks name matches above description/style
   -- matches, which needs MATCH(name) on exactly this column set.
@@ -194,6 +199,9 @@ CREATE TABLE `brewer` (
   KEY `idx_brewer_createdAt` (`createdAt`),
   KEY `idx_brewer_status` (`status`),
   KEY `idx_brewer_lastModified` (`lastModified`),
+  -- Orders GET /brewer's A-Z pages, as idx_beer_name does for beer.
+  -- See migrations/2026-12-08-name-sort-index.sql
+  KEY `idx_brewer_name` (`name`),
   FULLTEXT KEY `ft_brewer_search` (`name`,`description`,`shortDescription`),
   -- Name-only index: /brewer/search ranks name matches above description
   -- matches, which needs MATCH(name) on exactly this column set.
