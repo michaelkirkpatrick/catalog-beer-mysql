@@ -1,0 +1,61 @@
+-- 2026-12-08: rebuild every catalogbeer FULLTEXT index after
+-- innodb_ft_min_token_size is lowered from 3 (the InnoDB default) to 1.
+--
+-- Why: a word shorter than innodb_ft_min_token_size is never written to a
+-- FULLTEXT index, so no MATCH can find it -- "E9" (E9 Brewing Co.), "Co",
+-- "90" (90 Minute IPA), the "3" of "3 Floyds". A required "+E9*" in a boolean
+-- query then fails the whole AND. API 6.12.1 worked around it in PHP
+-- (LIKE + REGEXP on the name); with the server at 1 the words are indexed and
+-- ranked like any other, and the API's SearchQuery::MIN_TOKEN follows it to 1.
+-- Measured on production's data the same day: query times unchanged, FULLTEXT
+-- aux tables +5% (318 -> 334 MB for beer).
+--
+-- PREREQUISITE (root, not this file): on the MySQL server,
+--   innodb_ft_min_token_size = 1
+-- under [mysqld] in /etc/mysql/mysql.conf.d/mekstudios.cnf, then a restart.
+-- The variable is read-only at runtime. Check it first:
+--   SELECT @@innodb_ft_min_token_size;   -- must be 1
+-- Running this file while it is still 3 rebuilds the indexes unchanged.
+--
+-- The setting only applies to an index when that index is built, so every
+-- existing FULLTEXT index must be rebuilt. Do it with OPTIMIZE TABLE, which
+-- for InnoDB is "recreate + analyze": the whole table is copied and every
+-- index, FULLTEXT included, is built fresh from the row data.
+--
+-- Two cheaper-looking ways FAILED on staging 2026-12-08 -- do not use them:
+--   * "DROP INDEX x, ADD FULLTEXT x (...)" with the same name and columns:
+--     MySQL sees an identical index and skips the build (0.6 s, short words
+--     still missing).
+--   * Replacing each index under a temporary name, INPLACE, then RENAME INDEX
+--     back: the short words were indexed, but afterwards a share of NEW rows
+--     never reached FULLTEXT at all -- brewers and beers created through the
+--     API were found by LIKE and by id, never by MATCH; five Newman search
+--     tests failed. Not reproducible on a fresh scratch table; most likely the
+--     same FTS doc-id/cache fault family as the 2026-07-27 incident, which
+--     OPTIMIZE TABLE also fixed. OPTIMIZE TABLE here fixed every hidden row,
+--     and 12 inserts + 2 renames afterwards were all found; Newman green.
+--
+-- Cost: the copy blocks WRITES to that table while it runs; reads and
+-- searches continue. Staging (60k beers, few descriptions) took 11 s for all
+-- four. Production's beer is 610k rows / ~600 MB with its indexes; needs that
+-- much free disk again (26 GB free on 2026-12-08). site-sql dumps the
+-- database first, as for every production write.
+--
+-- Run order: before the API release that sets SearchQuery::MIN_TOKEN = 1.
+-- The 6.12.1 code is correct at either setting; MIN_TOKEN = 1 against a
+-- server still at 3 brings the short-word miss back.
+
+OPTIMIZE TABLE `brewer`;
+OPTIMIZE TABLE `beer`;
+OPTIMIZE TABLE `style`;
+OPTIMIZE TABLE `style_content`;
+
+-- Verify: a two-character word is now in the index. Use an exact term, not a
+-- prefix -- at min 1 "+Co*" also matches "Company" in an old index.
+--   SELECT COUNT(*) FROM brewer WHERE MATCH(name) AGAINST('+Co' IN BOOLEAN MODE);
+-- 0 while the index is old; afterwards the count of names with "Co" as a word
+-- (staging 2026-12-08: 0 -> 689). On production,
+--   SELECT name FROM brewer WHERE MATCH(name) AGAINST('+E9' IN BOOLEAN MODE);
+-- returns E9 Brewing Co. Then create a brewer (and a beer) through the API
+-- and check MATCH finds them -- the swap method's failure only showed on new
+-- rows -- and run the full Newman suite on staging.

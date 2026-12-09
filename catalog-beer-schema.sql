@@ -157,6 +157,11 @@ CREATE TABLE `beer` (
   -- The FULLTEXT indexes below cannot order rows; without this every list
   -- page filesorted the table. See migrations/2026-12-08-name-sort-index.sql
   KEY `idx_beer_name` (`name`),
+  -- Every FULLTEXT index in this schema assumes the server runs
+  -- innodb_ft_min_token_size = 1 (the InnoDB default is 3, which leaves 1-2
+  -- character words such as "E9" and "90" out of the index). An index takes
+  -- the setting it was built under; after changing it, rebuild with OPTIMIZE
+  -- TABLE -- see migrations/2026-12-08-fulltext-min-token-1.sql.
   FULLTEXT KEY `ft_beer_search` (`name`,`style`,`description`),
   -- Name-only index: /beer/search ranks name matches above description/style
   -- matches, which needs MATCH(name) on exactly this column set.
