@@ -357,6 +357,14 @@ CREATE TABLE `users` (
   `sessionGen` int NOT NULL DEFAULT 0,
   `admin` bit(1) NOT NULL DEFAULT b'0',
   `stripeCustomerID` varchar(255) DEFAULT NULL,
+  -- Mirror of the jurisdiction parts of the billing address Stripe holds (API
+  -- 6.14.0), for sales tax: country, state and postal code only. NULL as a
+  -- block when none is on file.
+  -- See migrations/2026-12-29-users-billing-address.sql
+  `billingCountry` char(2) DEFAULT NULL,
+  `billingState` varchar(64) DEFAULT NULL,
+  `billingPostalCode` varchar(20) DEFAULT NULL,
+  `billingAddressAt` int DEFAULT NULL,
   `createdAt` int DEFAULT NULL,
   `signupIP` varchar(45) DEFAULT NULL,
   `signupNet` varchar(45) DEFAULT NULL,
